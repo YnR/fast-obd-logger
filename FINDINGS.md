@@ -530,6 +530,17 @@ or steering angle. Needs readings while moving to decode.
 2026-11-18 17:50: the old build (2026-11-17-d) restarted the finished transmission sweep when Start was tapped
 in Sweep mode (it had reached 7E1 CED0 again, nothing new). Build 2026-11-18-c marks that repeat as finished.
 
+Background sweep progress 2026-11-29 14:18: pass 1 done for 7D1 and 737, 7A0 at E084 (range 15 of 228). 25 IDs
+answer so far:
+- 7D1: 0100-0102 (1 byte each), 0104 (41 bytes, live; this sample, taken parked, shows FEFF/7FFF fill values,
+  probably sensors not ready or ignition only).
+- 737: 0130 (`8F`), E007 (`01`), E009 (`93 01`), E00A (`01`), E00B ASCII "95655-C6600" (the module's part number).
+- 7A0: B001-B00C and B00E (8-12 bytes each, mostly flags: body/comfort status words), B0BA ASCII "954A0C6090"
+  plus "20200101090" (part number 954A0-C6090 and a 2020 date/version code), B0BC (40 bytes of repeating
+  01 A0 C0 groups), B0BF (`01`). 7A0's part number 954A0 is a body-control unit, so nothing there bears on the
+  drivetrain.
+None of these looks able to command engine torque. The lock-up finding stands on the transmission data alone.
+
 ## Open questions
 
 1. What happens at the moment of the hesitation? Needs a Monitor drive or "Catch the hesitation" with a tap
