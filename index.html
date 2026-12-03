@@ -260,7 +260,7 @@
 </div>
 
 <div class="card"><div id="log" class="noswipe"></div></div>
-<p style="text-align:center"><small id="ver">build 2026-11-24-a · phone motion with the screen off</small></p>
+<p style="text-align:center"><small id="ver">build 2026-12-02-a · marks before logging starts kept</small></p>
 
 <script id="core">
 // ---------- Pure logic (no DOM) ----------
@@ -1097,6 +1097,7 @@ async function startLogging(){
   const explore=!!exOnly;
   const sel=explore?[]:selectedPids(); if(!explore&&!sel.length){ setStatus('Tick at least one channel.'); return; }
   if(rows.length===0) t0=performance.now(); else if(!t0) t0=performance.now();
+  while(pendingMarks.length){ const pm=pendingMarks.shift(); addRow('M',{}, {mark:1}); rows[rows.length-1][0]=((pm-t0)/1000).toFixed(3); }
   if($('useGps').checked && navigator.geolocation && geoId==null)
     geoId=navigator.geolocation.watchPosition(p=>{lastGeo={lat:+p.coords.latitude.toFixed(6),lon:+p.coords.longitude.toFixed(6),mph:p.coords.speed!=null?+(p.coords.speed*2.23694).toFixed(2):''};},()=>{},{enableHighAccuracy:true});
   if($('useMotion').checked){
@@ -1855,12 +1856,15 @@ document.addEventListener('touchend',e=>{ if(!sw) return; const p=e.changedTouch
 $('btnStart').onclick=()=>{ if(running){ running=false; if(autoOn()) autoPause=true; } else { autoPause=false; if(autoOn()&&NATIVE){ if(!autoBusy) autoLoop(); } else startLogging(); } };
 $('btnConnect').onclick=()=>connect();
 $('btnAll').onclick=()=>connect(false,true);
-let marks=0;
+let marks=0, pendingMarks=[];
 function buzz(ms){ try{ if(NATIVE && AndroidBT.vibrate){ AndroidBT.vibrate(ms); return; } }catch(e){} try{ navigator.vibrate&&navigator.vibrate(ms); }catch(e){} }
 let markTimer=null;
 // pointerdown, not click: the mark is stamped the instant the finger lands, not when it lifts.
 $('mark').addEventListener('pointerdown',ev=>{ const b=$('mark'); if(b.disabled) return; ev.preventDefault();
-  addRow('M',{}, {mark:1}); marks++; $('marks').textContent=marks; buzz(80);
+  // Tapped before logging has started (connecting, engine just started): keep the moment and write it once the
+  // log starts, with a negative time. Until 2026-12-02 such a tap was stamped against an old start time.
+  if(!running || !t0){ pendingMarks.push(performance.now()); marks++; $('marks').textContent=marks; buzz(80); setStatus('Mark kept: it will be written when logging starts.'); }
+  else addRow('M',{}, {mark:1}); if(running && t0){ marks++; $('marks').textContent=marks; buzz(80); }
   { const tm=performance.now(); setTimeout(()=>accRows(tm-4000, tm+1000),1100); }
   b.classList.add('hit'); b.textContent='MARKED ✓ ('+marks+')';
   clearTimeout(markTimer); markTimer=setTimeout(()=>{ b.classList.remove('hit'); b.textContent='I FELT IT (tap)'; },1500); });
@@ -1914,7 +1918,7 @@ async function saveFile(text, prefix, ext, mime){
   const a=document.createElement('a'); a.href=URL.createObjectURL(file); a.download=name; document.body.appendChild(a); a.click(); a.remove(); return true;
 }
 const saveCsv = text => saveFile(text,'obd','csv','text/csv');
-$('btnSave').onclick=()=>saveCsv(csv());
+$('btnSave').onclick=()=>{ if(!rows.length){ setStatus('Nothing recorded yet: no file saved.'); return; } saveCsv(csv()); };
 $('btnRecover').onclick=()=>{ const t=loadLocal(); if(t) saveCsv(t); else log('Nothing stored.'); };
 if(!NATIVE && !navigator.bluetooth) setStatus('This browser has no Web Bluetooth. Open this page in Chrome on Android (https or localhost).');
 </script>

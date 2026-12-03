@@ -512,6 +512,20 @@ CONFIRMED (two drives, 4 of 4 marks): the felt jolt is a converter lock-up that 
 high clutch command (130-170 against a usual 85-125), at light steady throttle, often after a long stretch of
 controlled slip or a flare on tip-in, often with overshoot (slip going negative).
 
+## Drives 2026-11-30 07:27 (20.8 min, one mark) and 2026-12-02 08:06 (9 min, no mark during logging)
+
+- 2026-11-30: the mark (819.4 s) is 2.1 s after a lock-up in 5th at 817.3 s with a clutch-command peak of 144
+  (pedal 34%). Two other lock-ups reached 130+: 946.8 s (146, 8th, pedal 37%) and 876.4 s (130, 4th, pedal 42%),
+  not marked. All 45 others peaked at 124 or less, none marked.
+- 2026-12-02 morning: no lock-up reached 130 (highest 120) and no mark during logging. The file's one mark is at
+  t = 197575 s: tapped at 07:56:31, 7 s before logging started, and stamped against an old start time (fixed in
+  build 2026-12-02-a: an early tap is kept and written with a negative time once logging starts).
+- 2026-12-02 16:52 file: header only (saved with nothing recorded; the Save button now refuses an empty log).
+
+Running total, four drives with the clutch command (11-24 x2, 11-30, 12-02): 135 lock-ups. Peak command 130+:
+10, of which 5 marked. Under 130: 117, none marked (8 had no command reading). Every mark made while logging in
+these drives follows a 130+ lock-up.
+
 ## Other computers: background sweep finds
 
 | Module | ID | Reply (after 62 + ID) | Notes |
