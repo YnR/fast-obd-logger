@@ -106,6 +106,8 @@
     <p>Rate: <b id="hz">–</b> Hz &nbsp; Rows: <b id="rows">0</b> &nbsp; Pedal dips: <b id="dips">0</b> &nbsp; Marks: <b id="marks">0</b></p>
     <p id="evLine"><small>Detected: deceleration <b id="ev_decel">0</b> · jolt <b id="ev_jolt">0</b> · clutch slip <b id="ev_slip">0</b> · shift flare <b id="ev_flare">0</b> · converter unlock <b id="ev_tcc">0</b> · pedal blip <b id="ev_blip">0</b> · coasting <b id="ev_coast">0</b> · converter lock-up <b id="ev_lock">0</b> (hardest <b id="lockWorst">0</b> m/s²)</small></p>
     <label style="display:block"><input type="checkbox" id="lockFocus" checked> <small>Lock-up watch: read the transmission several times in a row while the converter is unlocked</small></label>
+    <label style="display:block"><input type="checkbox" id="leanLog" checked> <small>Lean logging: engine group once a second while rolling, the rest for the transmission and the sweep</small></label>
+    <label style="display:block"><input type="checkbox" id="bgDrive" checked> <small>Sweep other computers while cruising with the converter locked (3 IDs per cycle)</small></label>
     <label style="display:block"><input type="checkbox" id="quickSw" checked> <small>Quick switching between engine and transmission (falls back by itself if the transmission stops answering)</small></label>
     <div id="tcmGrid" class="grid" style="margin-bottom:8px">
       <div class="cell"><span>lever</span><b id="tLever">–</b></div>
@@ -260,7 +262,7 @@
 </div>
 
 <div class="card"><div id="log" class="noswipe"></div></div>
-<p style="text-align:center"><small id="ver">build 2026-12-02-a · marks before logging starts kept</small></p>
+<p style="text-align:center"><small id="ver">build 2026-12-02-b · lean logging, sweep while cruising</small></p>
 
 <script id="core">
 // ---------- Pure logic (no DOM) ----------
@@ -1060,6 +1062,34 @@ async function bgStillStopped(engineOff){   // pedal and speed (and engine speed
   const ped=parseInt(m[1],16)*100/255, spd=parseInt(m[2],16);
   return spd===0 && ped<=BG_PED_REST;
 }
+// Sweep while driving (build 2026-12-02-b): with the converter locked and steady in D, nothing can lock up, so each
+// cycle after the transmission reading asks the other computers for 3 data IDs (about 0.3 s). A tip-in or an unlock
+// shows in the next transmission reading (slip 40+), which starts the lock-up watch and stops the sweep at once.
+function bgDriveOk(){
+  if(!$('bgOn').checked || !$('bgDrive').checked || !tcmLatest) return false;
+  const t=tcmLatest;
+  return t.tcm_lever==='D' && t.tcm_flag===1 && Math.abs(t.tcm_slip_rpm)<30 && (latest['0D']||0)>8 && performance.now()>lockAfter && !lockRun;
+}
+async function bgStep(k){
+  const st=bgLoad(); if(st.done) return;
+  let tx=null;
+  try{
+    for(let n=0;n<k && running && st.i<st.plan.length;n++){
+      const r=st.plan[st.i]; if(st.did==null){ st.did=r.from; st.miss=0; }
+      if(tx!==r.tx){ await setTarget(r.tx); tx=r.tx; }
+      const raw='22'+fsH4(st.did);
+      const u=parseUds(await send(raw,700));
+      if(u.kind==='ok'){ st.miss=0; st.found.push({tx:r.tx,raw:raw,hex:hexStr(u.all)}); bgNewFinds++; log('Background sweep found '+r.tx+' '+raw+' (driving)'); }
+      else if(u.kind==='neg'||u.kind==='other') st.miss=0; else st.miss++;
+      if(st.miss>=25){ st.did=r.to; }
+      st.did++;
+      if(st.did>r.to){ st.i++; st.did=null; st.miss=0; if(st.i>=st.plan.length) st.done=true; }
+    }
+  } finally {
+    if(tx){ await send('ATSH 7E0'); await send(quickSwitch && $('quickSw').checked ? 'ATCRA' : 'ATCRA 7E8'); }
+    bgStore(st); if(Math.random()<0.1) bgShow(st);
+  }
+}
 async function bgBurst(where, standalone){   // standalone: called from the auto loop with the engine off (no log)
   const st=bgLoad(); if(st.done) return;
   const t0b=performance.now(), end=t0b+(standalone?(window.__bgBudgetOff||10000):where==='D'?(window.__bgBudgetD||10000):(window.__bgBudget||2500));
@@ -1111,7 +1141,7 @@ async function startLogging(){
   const poller=new Poller(send, window.__expect||'', log);
   running=true; $('modeSel').disabled=true; $('btnStart').textContent='Stop'; $('btnStart').className='stop'; $('btnSave').disabled=false; $('mark').disabled=false;
   setStatus('Logging...'); log('Logging '+sel.length+' channels in '+groups.length+' group(s)');
-  let rot=1, times=[], lastGood=performance.now(), cyc=0; logEndWhy='';
+  let rot=1, times=[], lastGood=performance.now(), cyc=0, lastEng=0; logEndWhy='';
   const tcmOn=$('useTcm').checked && (window.__proto==='6'||window.__proto==='8') && $('ecuSel').value!=='1';
   evReset(tcmOn); for(const c of ['event','event_info']) if(!extraCols.includes(c)) extraCols.push(c);
   if(tcmOn){ for(const c of TCM_COLS) if(!extraCols.includes(c)) extraCols.push(c); try{ await setupFastTcm(); }catch(e){ log('Fast transmission setup failed: '+e.message); } }
@@ -1121,14 +1151,19 @@ async function startLogging(){
       if(autoOn() && latest['0C']!=null){ noteEngine(latest['0C']>=400); if(engineIdle()){ log('Engine off for 5 minutes: stopping the log'); logEndWhy='engineoff'; running=false; break; } }
       if(autoOn() && performance.now()-lastGood>15000){ log('No answer from the car for 15 s'); logEndWhy='silent'; running=false; break; }
       const picks=[0]; if(groups.length>1){ picks.push(rot); rot = rot>=groups.length-1 ? 1 : rot+1; }
-      for(const gi of picks){
+      // Lean logging: while rolling, the engine group (pedal, torque, speed) is read once a second; engine speed comes
+      // with every transmission reading anyway. The time saved goes to the transmission and to the sweep.
+      const lean=tcmOn && $('leanLog').checked && jolt.fwdN>=20 && (latest['0D']||0)>0 && performance.now()-lastEng<1000;   // full rate until the phone's forward axis is learnt
+      if(!lean) lastEng=performance.now();
+      if(!lean) for(const gi of picks){
         if(!running) break;
         const v=await poller.queryGroup(groups[gi]);
         const flags=onBase(v, times);
         if(Object.keys(v).length){ addRow(gi, v, flags); lastGood=performance.now(); }
       }
       if(tcmOn && running){ cyc++; await readTcm(t=>{ tcmLatest=t; addRow('T',{}, {}, t); evTcm(t); });
-        if(running){ const bw=bgReady(); if(bw){ await bgBurst(bw); lastGood=performance.now(); } } }
+        if(running){ const bw=bgReady(); if(bw){ await bgBurst(bw); lastGood=performance.now(); }
+          else if(bgDriveOk()){ await bgStep(3); } } }
     }
   }catch(e){ log('Loop error: '+e.message); }
   running=false; $('modeSel').disabled=false; $('btnStart').textContent='Start logging'; $('btnStart').className='go';

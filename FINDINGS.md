@@ -154,6 +154,14 @@ finds. The radar and ABS/ESC are of interest for the hesitation: both can reques
 
 ## App behaviour notes
 
+- Build 2026-12-02-b, lean logging: what confirms the cause is the transmission's 01A0 (gear, lock flag, engine and
+  turbine rpm, slip) plus 01A1 byte 43 (clutch apply command) around each lock-up, the pedal for context, the marks
+  and the phone motion (native, free). So while rolling, and once the phone's forward axis is learnt, the engine
+  group is read once a second. The lock-up watch (unlocked or just locked) reads 01A0, 01A0, 01A1 in a row. With
+  the converter locked and steady in D (flag 1, slip under 30 rpm, over 8 mph, no lock-up in progress), each
+  cycle reads 01A0 then asks the other computers for 3 sweep IDs; any unlock or tip-in shows in the next 01A0 and
+  stops the sweep. Simulated: no sweep while unlocked; lock-ups still caught and scored. Both have switches.
+
 - Build 2026-11-24-a: phone motion read natively (Android accelerometer at about 60 Hz, sent to the page in batches
   every 0.1 s with each sample's age), so it keeps working with the screen off or another app in front. The web
   motion events are ignored once native samples arrive.
@@ -388,6 +396,8 @@ follow one (11-17 marks 1-3, 11-18 morning marks 1-3 via the lock at 280.6/608.4
 11-18 evening mark 3). This reframes the 11-18 morning marks 1 and 2: the converter locked about 0.6-1 s
 before the foot came off, so the lift may have been a reaction. Felt and unfelt lock-ups do not separate by
 gear, rpm, pedal or slip before (at this sample rate).
+
+Dealer summary (2026-12-02): https://claude.ai/artifact/CzgHUZ73mi3kSyMyhLjfQz
 
 Working hypothesis: the felt event is the torque converter clutch applying (harshly, some of the time), alone
 or together with a shift. Next: a drive on build 2026-11-18-a (transmission every cycle) to see how fast the
